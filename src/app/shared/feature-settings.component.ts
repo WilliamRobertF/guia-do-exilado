@@ -6,6 +6,7 @@ import { TPipe } from '../core/i18n/i18n';
 import { LogWatcherService } from '../core/log-watcher.service';
 import type { AppConfig } from '../core/models';
 import { HotkeyFieldComponent } from './hotkey-field.component';
+import { OverlaySizeComponent } from './overlay-size.component';
 
 /** "Settings" panels of each tab: same row pattern as the app Settings (.set-* in styles.scss). */
 const PANEL_STYLES = `
@@ -18,7 +19,7 @@ const PANEL_STYLES = `
 /** Campaign settings: guide, timer, HUD and navigation hotkeys. */
 @Component({
   selector: 'app-campaign-settings',
-  imports: [TPipe, FormsModule, HotkeyFieldComponent],
+  imports: [TPipe, FormsModule, HotkeyFieldComponent, OverlaySizeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: PANEL_STYLES,
   template: `
@@ -124,6 +125,7 @@ const PANEL_STYLES = `
           <span class="val">{{ (c().hud.opacity * 100).toFixed(0) }}%</span>
         </div>
       </div>
+      <app-overlay-size kind="hud" label="settings.hudSize" />
       <div class="set-row">
         <div class="set-label">
           <span class="t">{{ 'fs.hudPos' | t }}</span>
@@ -174,7 +176,7 @@ export class CampaignSettingsComponent {
 /** Regex tab settings: quick menu key and behavior when a search is chosen. */
 @Component({
   selector: 'app-regex-settings',
-  imports: [TPipe, HotkeyFieldComponent],
+  imports: [TPipe, HotkeyFieldComponent, OverlaySizeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: PANEL_STYLES,
   template: `
@@ -206,6 +208,7 @@ export class CampaignSettingsComponent {
         </div>
         <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="q().remember" (change)="bool('remember', $event)" /></div>
       </label>
+      <app-overlay-size kind="regex" label="settings.regexSize" />
     </div>
   `,
 })
@@ -225,7 +228,7 @@ export class RegexSettingsComponent {
 /** Item shortcuts (Settings): the popup shown when an item is copied, and the omnikey. */
 @Component({
   selector: 'app-item-settings',
-  imports: [TPipe, HotkeyFieldComponent],
+  imports: [TPipe, HotkeyFieldComponent, OverlaySizeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: PANEL_STYLES,
   template: `
@@ -251,6 +254,7 @@ export class RegexSettingsComponent {
         <div class="set-ctrl"><app-hotkey-field name="omnikey" /></div>
       </div>
       <p class="set-note">{{ 'fs.omnikey.note' | t }}</p>
+      <app-overlay-size kind="item" label="settings.itemInfoSize" />
     </div>
   `,
 })

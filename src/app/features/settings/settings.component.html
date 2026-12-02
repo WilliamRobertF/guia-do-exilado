@@ -176,12 +176,12 @@
         <div class="set-row">
           <div class="set-label">
             <span class="t">{{ 'set.ovScale' | t }}</span>
-            <span class="d">{{ 'set.ovScale.d' | t }}</span>
+            <span class="d">{{ 'set.ovScale.warn' | t }}</span>
           </div>
           <div class="set-ctrl">
-            <input type="range" min="0.6" max="1.6" step="0.05" [value]="c().hud.scale" (change)="setHudScale($any($event.target).value)" />
+            <input type="range" min="0.6" max="1.6" step="0.05" [value]="c().hud.scale" (change)="setAllOverlays($any($event.target).value)" />
             <span class="val">{{ (c().hud.scale * 100).toFixed(0) }}%</span>
-            <button class="icon-btn" [title]="'set.reset' | t" (click)="setHudScale(1)"><app-icon name="reset" [size]="17" /></button>
+            <button class="icon-btn" [title]="'set.reset' | t" (click)="setAllOverlays(1)"><app-icon name="reset" [size]="17" /></button>
           </div>
         </div>
 
@@ -218,6 +218,28 @@
           </div>
         </label>
 
+        <div class="set-row">
+          <div class="set-label">
+            <span class="t">{{ 'set.ov.price' | t }}</span>
+          </div>
+          <div class="set-ctrl">
+            <button class="link-btn" (click)="go('price')">{{ 'set.more' | t }}</button>
+          </div>
+        </div>
+
+        <div class="set-row">
+          <div class="set-label">
+            <span class="t">{{ 'set.ov.regex' | t }}</span>
+          </div>
+          <div class="set-ctrl">
+            <button class="link-btn" (click)="open('/regex', 'settings')">{{ 'set.more' | t }}</button>
+          </div>
+        </div>
+
+        <app-overlay-size kind="macros" label="set.ov.macros" />
+        <app-overlay-size kind="alarm" label="set.ov.alarm" />
+        <app-overlay-size kind="note" label="set.ov.note" />
+
         <p class="set-note foot">{{ 'set.overlays.menus' | t }}</p>
       }
 
@@ -244,6 +266,8 @@
           </div>
           <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="c().price.enabled" (change)="patchBool('price', 'enabled', $event)" /></div>
         </label>
+
+        <app-overlay-size kind="price" label="set.price.size" />
 
         <div class="set-row">
           <div class="set-label">

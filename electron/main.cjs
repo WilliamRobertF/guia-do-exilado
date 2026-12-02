@@ -29,15 +29,27 @@ const { TradeClient } = require('./trade.cjs');
 
 const DEV_URL = process.env.ELECTRON_DEV_URL || '';
 /**
- * Overlays (HUD, item info, macros) scale with screen height, like Exile-UI:
- * 1080p = 100%, 1440p ≈ 133%, 4K ≈ 200%; the player can still adjust it in Settings → HUD.
+ * Overlays (HUD, item info, menus, price, alarms, notes) scale with the screen height, like Exile-UI:
+ * 1080p = 100%, 1440p ≈ 133%, 4K ≈ 200%; each one still has its own adjustment in Settings → Overlays.
  */
 const BASE_SCALE = 0.8;
-function overlayZoom() {
+/** Automatic size: only the resolution (size 100% is what used to be 80%: BASE_SCALE, author's request). */
+function autoZoom() {
   const { bounds } = screen.getPrimaryDisplay();
-  const user = Number(config?.hud?.scale) || 1;
-  // Size 100% is what used to be 80%: BASE_SCALE makes the default smaller (author's request).
-  return Math.max(0.4, Math.min(3, (bounds.height / 1080) * BASE_SCALE * user));
+  return (bounds.height / 1080) * BASE_SCALE;
+}
+/** Player adjustment of one overlay (100% = automatic). The general size (hud.scale) overwrites all of them. */
+function userZoom(kind) {
+  const hud = config?.hud || {};
+  // Before v10 the HUD size lived in hud.scale (today it is the general size).
+  const raw = hud.scales?.[kind] ?? (kind === 'hud' ? hud.scale : 1);
+  return Math.max(0.6, Math.min(1.6, Number(raw) || 1));
+}
+function overlayZoomFor(kind, factor = 1) {
+  return Math.max(0.4, Math.min(3, autoZoom() * factor * userZoom(kind)));
+}
+function overlayZoom() {
+  return overlayZoomFor('hud');
 }
 const BASE_HUD = { width: 440, height: 300 };
 function hudSize() {
@@ -47,26 +59,29 @@ function hudSize() {
 /** Item/waystone popup: 30% smaller than the other overlays (players' request). */
 const ITEM_SCALE = 0.7;
 function itemZoom() {
-  return overlayZoom() * ITEM_SCALE;
+  return overlayZoomFor('item', ITEM_SCALE);
 }
 function itemWidth() {
   return Math.round(600 * itemZoom());
 }
 /** Quick regex menu: a bit smaller than the other overlays (compact dimensions). */
 function regexZoom() {
-  return overlayZoom() * 0.95;
+  return overlayZoomFor('regex', 0.95);
 }
-/** Quick menus (regex and macros) share size and look. */
 function regexWidth() {
   return Math.round(400 * regexZoom());
 }
+/** Macro menu: same compact size as the quick regex menu. */
+function macroZoom() {
+  return overlayZoomFor('macros', 0.95);
+}
 function macroWidth() {
-  return regexWidth();
+  return Math.round(400 * macroZoom());
 }
 /** Price window: a bit smaller than the other overlays (it has a lot of content). */
 function priceZoom() {
   // Font ~7% larger (text is small in game); the width in design px shrinks by the same ratio.
-  return overlayZoom() * PRICE_FONT_BOOST;
+  return overlayZoomFor('price', PRICE_FONT_BOOST);
 }
 const PRICE_FONT_BOOST = 1.07;
 function priceWidth() {
@@ -77,8 +92,27 @@ function priceWidth() {
 function appZoom() {
   return Math.max(0.8, Math.min(1.6, Number(config?.ui?.appScale) || 1.1));
 }
+/**
+ * The dev server is all "localhost": in dev each overlay gets its own session, so the page zoom (stored per
+ * origin) does not leak from one overlay to another. In the packaged app each overlay has its own gde:// host.
+ */
+function overlayPrefs(host) {
+  const prefs = { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true };
+  if (DEV_URL) prefs.partition = 'gde-dev-' + host;
+  return prefs;
+}
+
+/** Zoom of a window: each overlay has its own size (widgets use the alarm/note size). */
+function zoomFor(win) {
+  if (win === itemWin) return itemZoom();
+  if (win === priceWin || win === priceTipWin) return priceZoom();
+  if (win === regexWin) return regexZoom();
+  if (win === macroWin) return macroZoom();
+  for (const kind of WIDGET_KINDS) if (widgetWins[kind] === win) return overlayZoomFor(kind);
+  return overlayZoom();
+}
 function applyZoom(win) {
-  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(win === itemWin ? itemZoom() : win === priceWin || win === priceTipWin ? priceZoom() : win === regexWin || win === macroWin ? regexZoom() : overlayZoom());
+  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(zoomFor(win));
 }
 
 // Development/tests: separate data folder (does not touch the real settings).
@@ -208,6 +242,10 @@ function registerOverlayProtocol() {
   });
 }
 
+/**
+ * Each overlay loads from its own host: Chromium stores the page zoom per origin, so windows sharing a host
+ * (before: HUD, macro menu, alarm and notes) would resize each other when one of them changed size.
+ */
 function overlayUrl(hash, host = 'overlay') {
   if (DEV_URL) return `${DEV_URL.replace('localhost', host === 'item' ? '[::1]' : '127.0.0.1')}/#/${hash}`;
   return `gde://${host}/index.html#/${hash}`;
@@ -695,17 +733,12 @@ function createHudWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences: overlayPrefs('hud'),
   });
   hudWin.setAlwaysOnTop(true, 'screen-saver');
   hudWin.setVisibleOnAllWorkspaces(true);
   applyHudLock();
-  hudWin.loadURL(overlayUrl('hud'));
+  hudWin.loadURL(overlayUrl('hud', 'hud'));
   hudWin.webContents.on('did-finish-load', () => applyZoom(hudWin));
   hudWin.on('closed', () => (hudWin = null));
   // Keeps the fixed size even if Windows rescales the window.
@@ -788,14 +821,14 @@ let widgetState = null;
 
 function widgetDefaultPosition(kind) {
   const { bounds } = screen.getPrimaryDisplay();
-  const z = overlayZoom();
+  const z = overlayZoomFor(kind);
   return kind === 'alarm'
     ? { x: Math.round(bounds.x + bounds.width - (WIDGET_WIDTH.alarm + 24) * z), y: Math.round(bounds.y + 90 * z) }
     : { x: Math.round(bounds.x + 24 * z), y: Math.round(bounds.y + 140 * z) };
 }
 
 function createWidgetWindow(kind) {
-  const z = overlayZoom();
+  const z = overlayZoomFor(kind);
   const pos = widgetPos[kind] || widgetDefaultPosition(kind);
   const win = new BrowserWindow({
     width: Math.round(WIDGET_WIDTH[kind] * z),
@@ -812,10 +845,10 @@ function createWidgetWindow(kind) {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs(kind),
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.loadURL(overlayUrl('widget/' + kind));
+  win.loadURL(overlayUrl('widget/' + kind, kind));
   win.webContents.on('did-finish-load', () => applyZoom(win));
   win.on('closed', () => {
     widgetWins[kind] = null;
@@ -884,7 +917,7 @@ function registerWidgetIpc() {
   ipcMain.on('widget:size', (_e, kind, height) => {
     const win = widgetWins[kind];
     if (!win || win.isDestroyed()) return;
-    const z = overlayZoom();
+    const z = overlayZoomFor(kind);
     widgetSize[kind] = Math.max(40, Math.min(900, Math.round(Number(height) || 120)));
     const b = win.getBounds();
     win.setBounds({ x: b.x, y: b.y, width: Math.round(WIDGET_WIDTH[kind] * z), height: Math.round(widgetSize[kind] * z) });
@@ -918,7 +951,7 @@ function registerWidgetIpc() {
       lx = x;
       ly = y;
       // setBounds with a fixed size: setPosition on scaled monitors makes the window grow.
-      const z = overlayZoom();
+      const z = overlayZoomFor(kind);
       win.setBounds({ x, y, width: Math.round(WIDGET_WIDTH[kind] * z), height: Math.round(widgetSize[kind] * z) });
       obsPushOverlay(kind);
     }, DRAG_MS);
@@ -949,7 +982,7 @@ function createItemWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs('item'),
   });
   itemWin.setAlwaysOnTop(true, 'screen-saver');
   itemWin.setIgnoreMouseEvents(true, { forward: true });
@@ -1076,7 +1109,7 @@ function createPriceWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs('price'),
   });
   priceWin.setAlwaysOnTop(true, 'screen-saver');
   // When typing ends, give focus back to the game (the window becomes non-focusable again).
@@ -1107,7 +1140,7 @@ function createPriceTipWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs('price'),
   });
   priceTipWin.setAlwaysOnTop(true, 'screen-saver');
   priceTipWin.setIgnoreMouseEvents(true);
@@ -1437,10 +1470,10 @@ function createMacroWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs('macros'),
   });
   macroWin.setAlwaysOnTop(true, 'screen-saver');
-  macroWin.loadURL(overlayUrl('macros'));
+  macroWin.loadURL(overlayUrl('macros', 'macros'));
   macroWin.webContents.on('did-finish-load', () => applyZoom(macroWin));
   macroWin.on('closed', () => (macroWin = null));
 }
@@ -1570,7 +1603,7 @@ function createRegexWindow() {
     alwaysOnTop: true,
     fullscreenable: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: overlayPrefs('regex'),
   });
   regexWin.setAlwaysOnTop(true, 'screen-saver');
   regexWin.loadURL(overlayUrl('regex-quick', 'regex'));
@@ -1887,10 +1920,79 @@ function obsMirrorTick() {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Overlay size (Settings → Overlays): one zoom per overlay             */
+/* ------------------------------------------------------------------ */
+
+const ZOOM_KINDS = ['hud', 'item', 'price', 'macros', 'regex', 'alarm', 'note'];
+function overlayZooms() {
+  return {
+    hud: overlayZoom(),
+    item: itemZoom(),
+    price: priceZoom(),
+    macros: macroZoom(),
+    regex: regexZoom(),
+    alarm: overlayZoomFor('alarm'),
+    note: overlayZoomFor('note'),
+  };
+}
+
+/**
+ * Applies a new overlay size right away: the HUD resizes in place; the other windows measure the content
+ * in CSS px and multiply by the zoom, so they are closed and open again at the new size (the widgets are
+ * recreated on the spot when they have something to show).
+ */
+function applyOverlayZooms(before, after) {
+  if (after.hud !== before.hud && hudWin && !hudWin.isDestroyed()) {
+    applyZoom(hudWin);
+    const b = hudWin.getBounds();
+    const size = hudSize();
+    hudWin.setBounds({ x: b.x, y: b.y + b.height - size.height, ...size });
+    saveHudPosition();
+  }
+  if (after.item !== before.item) {
+    // New zoom, new height: the content is measured in CSS px, so the stored size (real px) is outdated.
+    itemState.height = Math.round(300 * after.item);
+    if (itemWin && !itemWin.isDestroyed()) {
+      hideItem();
+      itemWin.destroy();
+    }
+  }
+  if (after.price !== before.price) {
+    priceState.height = Math.round(400 * after.price);
+    if (priceWin && !priceWin.isDestroyed()) {
+      hidePrice();
+      priceWin.destroy();
+    }
+    if (priceTipWin && !priceTipWin.isDestroyed()) priceTipWin.destroy();
+  }
+  if (after.macros !== before.macros) {
+    macroState.height = Math.round(300 * after.macros);
+    closeMacroMenu();
+    if (macroWin && !macroWin.isDestroyed()) macroWin.destroy();
+  }
+  if (after.regex !== before.regex) {
+    regexState.height = Math.round(400 * after.regex);
+    closeRegexMenu();
+    if (regexWin && !regexWin.isDestroyed()) regexWin.destroy();
+  }
+  let widgets = false;
+  for (const kind of WIDGET_KINDS) {
+    if (after[kind] === before[kind]) continue;
+    widgets = true;
+    const win = widgetWins[kind];
+    widgetWins[kind] = null;
+    widgetShown[kind] = false;
+    if (win && !win.isDestroyed()) win.destroy();
+  }
+  if (widgets) evalWidgets();
+}
+
 function registerIpc() {
   ipcMain.handle('config:get', () => config);
   ipcMain.handle('config:set', (e, next) => {
     const prev = config;
+    const zoomsBefore = overlayZooms();
     // Only accepts a plain object (a null or a string coming from a UI bug must not wipe the settings).
     if (!next || typeof next !== 'object' || Array.isArray(next)) return false;
     // The HUD position is saved here (when the drag ends) and the UI does not receive this change: without this, the next setting changed
@@ -1904,15 +2006,9 @@ function registerIpc() {
     if (prev?.log?.file !== config?.log?.file || prev?.log?.character !== config?.log?.character) startWatcher();
     if (JSON.stringify(prev?.hotkeys) !== JSON.stringify(config?.hotkeys) || prev?.itemInfo?.omnikey !== config?.itemInfo?.omnikey || prev?.price?.enabled !== config?.price?.enabled) registerHotkeys();
     startClipboardWatch();
-    if (prev?.hud?.scale !== config?.hud?.scale) {
-      for (const w of [hudWin, itemWin, macroWin, regexWin, priceWin, priceTipWin]) applyZoom(w);
-      if (hudWin) {
-        const b = hudWin.getBounds();
-        const size = hudSize();
-        hudWin.setBounds({ x: b.x, y: b.y + b.height - size.height, ...size });
-        saveHudPosition();
-      }
-    }
+    // Overlay size (Settings → Overlays): each one has its own value (HUD: hud.scale; others: hud.scales).
+    const zoomsAfter = overlayZooms();
+    if (ZOOM_KINDS.some((k) => zoomsAfter[k] !== zoomsBefore[k])) applyOverlayZooms(zoomsBefore, zoomsAfter);
     syncObsServer(prev);
     if (prev?.ui?.appScale !== config?.ui?.appScale && mainWin && !mainWin.isDestroyed()) mainWin.webContents.setZoomFactor(appZoom());
     applyHudLock();
@@ -2085,11 +2181,12 @@ function registerIpc() {
   ipcMain.on('regex:pick', (_e, id, variant) => pickRegex(id, variant));
   ipcMain.on('regex:close', () => closeRegexMenu());
   ipcMain.on('regex:size', (_e, height) => {
-    regexState.height = Math.max(80, Math.min(900, Math.ceil(Number(height) || 400)));
+    // The window measures in CSS px; with zoom the real size is larger.
+    regexState.height = Math.max(80, Math.min(1400, Math.round((Number(height) || 400) * regexZoom())));
     if (regexWin && regexState.visible) placeRegexWindow();
   });
   ipcMain.on('macros:size', (_e, height) => {
-    macroState.height = Math.max(60, Math.min(1200, Math.round((Number(height) || 300) * overlayZoom())));
+    macroState.height = Math.max(60, Math.min(1200, Math.round((Number(height) || 300) * macroZoom())));
     if (macroState.visible) placeMacroWindow();
   });
   ipcMain.on('item:interactive', (_e, on) => {

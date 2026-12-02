@@ -11,14 +11,14 @@ export const SEED_STRINGS: SavedString[] = [
 ];
 
 /** Config format version; goes up when a default changes and needs migration. */
-export const CONFIG_VERSION = 8;
+export const CONFIG_VERSION = 9;
 
 export const DEFAULT_CONFIG: AppConfig = {
   version: CONFIG_VERSION,
   log: { file: null, character: '' },
   guide: { leagueStart: true, showOptionals: true, autoAdvance: true },
   timer: { enabled: true, autoStart: true, pauseOnFocusLoss: true, pauseAfk: true, afkSeconds: 10, pauseInHideout: true },
-  hud: { enabled: true, locked: true, onlyWithGame: true, opacity: 0.94, showTimers: true, hideOutsideCampaign: true, scale: 1 },
+  hud: { enabled: true, locked: true, onlyWithGame: true, opacity: 0.94, showTimers: true, hideOutsideCampaign: true, scale: 1, scales: { hud: 1, item: 1, price: 1, macros: 1, regex: 1, alarm: 1, note: 1 } },
   hotkeys: { prev: '', next: '', pause: '', toggleHud: '', omnikey: 'Capslock', hideout: 'F5', macroMenu: 'F3', regexMenu: 'F6', priceCheck: 'Ctrl+D', priceLocked: 'Ctrl+Alt+D' },
   price: { enabled: true, league: '', statRange: 10, exact: true, listing: 'securable', coreCurrency: 'exalted', showSeller: false, accountName: '', defaultAll: false },
   macros: {
@@ -113,6 +113,13 @@ export class ConfigService {
       const old = cfg.hud?.scale ?? 1;
       const scale = Math.max(0.6, Math.min(1.6, Math.round((old / 0.8) * 20) / 20));
       cfg = { ...cfg, version: 8, hud: { ...cfg.hud, scale } };
+      await bridge.config.set(cfg);
+    }
+    if ((cfg.version ?? 1) < 9) {
+      // v9: every overlay has its own size (hud.scales) and the general slider (hud.scale) writes all of them.
+      // Before, hud.scale resized every overlay: each one starts with that value, so the current look stays the same.
+      const old = Math.max(0.6, Math.min(1.6, cfg.hud?.scale ?? 1));
+      cfg = { ...cfg, version: 9, hud: { ...cfg.hud, scales: { hud: old, item: old, price: old, macros: old, regex: old, alarm: old, note: old } } };
       await bridge.config.set(cfg);
     }
     if (!cfg.regex.seeded) {

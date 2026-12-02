@@ -12,6 +12,7 @@ import type { AppConfig } from '../../core/models';
 import { IconComponent } from '../../shared/icon.component';
 import { HotkeyFieldComponent, type HotkeyName } from '../../shared/hotkey-field.component';
 import { SelectComponent, type SelectOption } from '../../shared/select.component';
+import { OverlaySizeComponent } from '../../shared/overlay-size.component';
 import { ItemSettingsComponent } from '../../shared/feature-settings.component';
 
 type Section = 'appearance' | 'game' | 'hotkeys' | 'overlays' | 'item' | 'price' | 'obs' | 'behavior' | 'version' | 'about';
@@ -19,7 +20,7 @@ const SECTION_KEY = 'gde.settings.section';
 
 @Component({
   selector: 'app-settings',
-  imports: [TPipe, IconComponent, FormsModule, HotkeyFieldComponent, SelectComponent, ItemSettingsComponent],
+  imports: [TPipe, IconComponent, FormsModule, HotkeyFieldComponent, SelectComponent, OverlaySizeComponent, ItemSettingsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.scss',
@@ -52,6 +53,12 @@ export class SettingsComponent {
   ];
 
   protected readonly appScale = computed(() => this.cfg.config().ui.appScale ?? 1.1);
+
+  /** General size (Settings → Overlays): changing it overwrites the size of every overlay. */
+  protected setAllOverlays(value: number | string): void {
+    const n = Math.max(0.6, Math.min(1.6, Number(value) || 1));
+    this.cfg.patch('hud', { scale: n, scales: { hud: n, item: n, price: n, macros: n, regex: n, alarm: n, note: n } });
+  }
 
   protected readonly leagues = signal<{ id: string; text: string }[]>([]);
   protected readonly leaguesError = signal('');
@@ -207,10 +214,6 @@ export class SettingsComponent {
     return parts.length > 3 ? '…\\' + parts.slice(-3).join('\\') : file;
   }
 
-  protected setHudScale(v: number | string): void {
-    this.cfg.patch('hud', { scale: Math.max(0.6, Math.min(1.6, Number(v) || 1)) });
-  }
-
   protected go(id: Section): void {
     this.section.set(id);
     try {
@@ -218,6 +221,11 @@ export class SettingsComponent {
     } catch {
       /* no storage: it just does not remember the section */
     }
+  }
+
+  /** Opens another tab (e.g. Campaign › Settings or Regex › Settings). */
+  protected open(path: string, tab?: string): void {
+    void this.router.navigateByUrl(tab ? `${path}?tab=${tab}` : path);
   }
 
   private savedSection(): Section {
@@ -228,11 +236,6 @@ export class SettingsComponent {
       /* ignore */
     }
     return 'appearance';
-  }
-
-  /** Opens another tab (e.g. Campaign › Settings). */
-  protected open(path: string, tab?: string): void {
-    void this.router.navigateByUrl(tab ? `${path}?tab=${tab}` : path);
   }
 
   protected openUrl(url: string): void {

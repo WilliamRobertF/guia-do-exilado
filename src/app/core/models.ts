@@ -17,6 +17,9 @@ export interface GemInfo {
 export type StepKind = 'boss' | 'quest' | 'travel' | 'optional' | 'town';
 export type StepTag = 'optional' | 'leaguestart' | 'twink';
 
+/** Windows shown over the game (Settings → Overlays); each one has its own size. */
+export type OverlayKind = 'hud' | 'item' | 'price' | 'macros' | 'regex' | 'alarm' | 'note';
+
 /** Quest reward: items in English as in game ("100 Gold, Uncut Support Gem"). */
 export interface QuestReward {
   quest: string;
@@ -107,8 +110,10 @@ export interface AppConfig {
     opacity: number;
     showTimers: boolean;
     hideOutsideCampaign: boolean;
-    /** Overlay size adjustment (1 = automatic by resolution). */
+    /** General size (1 = automatic by resolution): applies to every overlay at once. */
     scale: number;
+    /** Size of each overlay (1 = automatic by resolution); changing the general size in `scale` overwrites them. */
+    scales?: Partial<Record<OverlayKind, number>>;
     position?: { x: number; y: number };
   };
   hotkeys: { prev: string; next: string; pause: string; toggleHud: string; omnikey: string; hideout: string; macroMenu: string; regexMenu: string; priceCheck: string; priceLocked: string };
